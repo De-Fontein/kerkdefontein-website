@@ -55,3 +55,37 @@ func TestEvent_EscapesAndFoldsLongLinesOnRuneBoundaries(t *testing.T) {
 		t.Errorf("escaping wrong:\n%s", unfolded)
 	}
 }
+
+func TestEvent_FoldsOnlyWhatDoesNotFitIn75Octets(t *testing.T) {
+	// "SUMMARY:" takes 8 octets, so 67 fit on the first line; a continuation line fits 74 after its space.
+	tests := map[string]struct{ summary, want string }{
+		"a line of exactly 75 octets stays whole": {
+			summary: strings.Repeat("a", 67),
+			want:    "SUMMARY:" + strings.Repeat("a", 67),
+		},
+		"octet 76 moves to a continuation line": {
+			summary: strings.Repeat("a", 67) + "b",
+			want:    "SUMMARY:" + strings.Repeat("a", 67) + "\r\n b",
+		},
+		"a continuation line of exactly 75 octets stays whole": {
+			summary: strings.Repeat("a", 67) + strings.Repeat("b", 74),
+			want:    "SUMMARY:" + strings.Repeat("a", 67) + "\r\n " + strings.Repeat("b", 74),
+		},
+		"octet 76 of a continuation line moves to the next": {
+			summary: strings.Repeat("a", 67) + strings.Repeat("b", 74) + "c",
+			want:    "SUMMARY:" + strings.Repeat("a", 67) + "\r\n " + strings.Repeat("b", 74) + "\r\n c",
+		},
+		"a rune that crosses the limit moves whole to the next line": {
+			summary: strings.Repeat("a", 66) + "—b",
+			want:    "SUMMARY:" + strings.Repeat("a", 66) + "\r\n —b",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := string(Event(calendar.Event{ID: "e4", Summary: tt.summary, Start: stamp, End: stamp.Add(time.Hour)}, stamp))
+			if !strings.Contains(got, "\r\n"+tt.want+"\r\nEND:VEVENT\r\n") {
+				t.Errorf("got:\n%q\nwant it to contain:\n%q", got, tt.want)
+			}
+		})
+	}
+}
